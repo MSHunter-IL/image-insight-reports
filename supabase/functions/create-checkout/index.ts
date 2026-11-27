@@ -10,6 +10,14 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// Allowed prices. The Subscription page sends "premium_monthly";
+// the real Stripe price ID can also be sent directly.
+const PREMIUM_PRICE_ID = "price_1ROE8iQHVIvC1gNSLwM7AlDd";
+const allowedPrices: Record<string, string> = {
+  premium_monthly: PREMIUM_PRICE_ID,
+  [PREMIUM_PRICE_ID]: PREMIUM_PRICE_ID,
+};
+
 // Function handler that processes the request
 serve(async (req) => {
   // Handle OPTIONS request for CORS
@@ -103,8 +111,24 @@ serve(async (req) => {
       }
     }
     
-    // Determine price ID for the subscription
-    const priceId = "price_ID"; // Replace with your actual Stripe price ID
+    // Determine price ID for the subscription (only known prices are accepted)
+    let requestedPrice: string | undefined;
+    try {
+      requestedPrice = (await req.json())?.priceId;
+    } catch (_) {
+      requestedPrice = undefined;
+    }
+    const priceId = allowedPrices[requestedPrice ?? "premium_monthly"];
+
+    if (!priceId) {
+      return new Response(
+        JSON.stringify({ error: "מחיר לא תקין" }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" }
+        }
+      );
+    }
     
     // Create checkout session
     console.log("Creating checkout session for customer:", customerId);
@@ -129,7 +153,7 @@ serve(async (req) => {
         user_id: user.id,
         stripe_customer_id: customerId,
         updated_at: new Date().toISOString(),
-      });
+      }, { onConflict: "user_id" });
     
     // Return session URL
     return new Response(

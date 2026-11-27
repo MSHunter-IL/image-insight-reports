@@ -22,7 +22,7 @@ export default function PaymentSuccess() {
       if (sessionId) {
         try {
           console.log("Verifying payment with session_id:", sessionId);
-          const { data, error } = await supabase.functions.invoke('stripe-webhook', {
+          const { data, error } = await supabase.functions.invoke('verify-subscription', {
             body: { session_id: sessionId }
           });
 

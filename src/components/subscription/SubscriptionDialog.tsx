@@ -32,7 +32,7 @@ export function SubscriptionDialog({ isOpen, setIsOpen, onSubscribeSuccess }: Su
         body: { 
           price_id: 'price_1ROE8iQHVIvC1gNSLwM7AlDd',
           mode: 'subscription',
-          success_url: `${window.location.origin}/payment-success`,
+          success_url: `${window.location.origin}/payment-success?session_id={CHECKOUT_SESSION_ID}`,
           cancel_url: `${window.location.origin}/payment-canceled`
         }
       });

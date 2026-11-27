@@ -6,3 +6,7 @@ verify_jwt = true
 
 [functions.analyze-image]
 verify_jwt = false
+
+# Stripe calls this endpoint without a Supabase login; it is protected by the Stripe signature instead.
+[functions.stripe-webhook]
+verify_jwt = false

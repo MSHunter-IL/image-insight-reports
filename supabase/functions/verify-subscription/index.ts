@@ -83,25 +83,29 @@ serve(async (req) => {
     console.log("Customer ID:", customerId);
     console.log("Customer email:", customerEmail);
     
-    // Find the user by email
-    let userId: string | undefined;
+    // Find the user: first by the user_id we put in the session metadata (create-checkout),
+    // then by the Stripe customer ID saved in our own tables (both checkout flows).
+    let userId: string | undefined = session.metadata?.user_id || undefined;
     
-    if (customerEmail) {
-      console.log("Looking up user by email:", customerEmail);
-      const { data: user, error: userError } = await supabaseClient
-        .from("auth")
-        .table("users")
-        .select("id")
-        .eq("email", customerEmail)
-        .single();
-        
-      if (userError) {
-        console.error("Error finding user:", userError.message);
-      } else if (user) {
-        userId = user.id;
-        console.log("Found user:", userId);
-      }
+    if (!userId && customerId) {
+      const { data: customerRow } = await supabaseClient
+        .from("stripe_customers")
+        .select("user_id")
+        .eq("customer_id", customerId)
+        .maybeSingle();
+      userId = customerRow?.user_id;
     }
+    
+    if (!userId && customerId) {
+      const { data: subRow } = await supabaseClient
+        .from("user_subscriptions")
+        .select("user_id")
+        .eq("stripe_customer_id", customerId)
+        .maybeSingle();
+      userId = subRow?.user_id;
+    }
+    
+    console.log("Resolved user:", userId);
     
     // If we have a user ID and customer ID, save the subscription
     if (userId) {
@@ -116,7 +120,7 @@ serve(async (req) => {
           stripe_customer_id: customerId,
           stripe_subscription_id: session.subscription as string,
           updated_at: new Date().toISOString(),
-        });
+        }, { onConflict: "user_id" });
       
       if (subError) {
         console.error("Error updating subscription:", subError.message);

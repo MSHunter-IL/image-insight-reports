@@ -135,13 +135,12 @@ async function syncCustomerFromStripe(customerId: string) {
       expand: ['data.default_payment_method'],
     });
 
-    // TODO verify if needed
     if (subscriptions.data.length === 0) {
       console.info(`No active subscriptions found for customer: ${customerId}`);
       const { error: noSubError } = await supabase.from('stripe_subscriptions').upsert(
         {
           customer_id: customerId,
-          subscription_status: 'not_started',
+          status: 'not_started',
         },
         {
           onConflict: 'customer_id',
@@ -152,6 +151,9 @@ async function syncCustomerFromStripe(customerId: string) {
         console.error('Error updating subscription status:', noSubError);
         throw new Error('Failed to update subscription status in database');
       }
+
+      // nothing more to sync (there is no subscription object to read below)
+      return;
     }
 
     // assumes that a customer can only have a single subscription
@@ -184,8 +186,53 @@ async function syncCustomerFromStripe(customerId: string) {
       throw new Error('Failed to sync subscription in database');
     }
     console.info(`Successfully synced subscription for customer: ${customerId}`);
+
+    await syncUserSubscriptionFlag(customerId, subscription.id, subscription.status);
   } catch (error) {
     console.error(`Failed to sync subscription for customer ${customerId}:`, error);
     throw error;
+  }
+}
+
+// The app decides if a user is a subscriber from user_subscriptions.active,
+// so keep that flag in sync with the Stripe subscription status.
+async function syncUserSubscriptionFlag(customerId: string, subscriptionId: string, status: string) {
+  let userId: string | undefined;
+
+  const { data: customerRow } = await supabase
+    .from('stripe_customers')
+    .select('user_id')
+    .eq('customer_id', customerId)
+    .maybeSingle();
+  userId = customerRow?.user_id;
+
+  if (!userId) {
+    const { data: subRow } = await supabase
+      .from('user_subscriptions')
+      .select('user_id')
+      .eq('stripe_customer_id', customerId)
+      .maybeSingle();
+    userId = subRow?.user_id;
+  }
+
+  if (!userId) {
+    console.warn(`No user found for Stripe customer ${customerId}, skipping user_subscriptions sync`);
+    return;
+  }
+
+  const { error } = await supabase.from('user_subscriptions').upsert(
+    {
+      user_id: userId,
+      stripe_customer_id: customerId,
+      stripe_subscription_id: subscriptionId,
+      active: status === 'active' || status === 'trialing',
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id' },
+  );
+
+  if (error) {
+    console.error('Error syncing user_subscriptions:', error);
+    throw new Error('Failed to sync user_subscriptions in database');
   }
 }
